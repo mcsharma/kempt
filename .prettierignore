@@ -1,0 +1,9 @@
+# Generated, or owned by a tool that rewrites them
+src/generated/
+src/components/ui/
+prisma/migrations/
+pnpm-lock.yaml
+next-env.d.ts
+AGENTS.md
+# Markdown is hand-wrapped
+*.md

@@ -1,0 +1,29 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# next.js / build
+/.next/
+/out/
+/build
+/coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# prisma generated client
+/src/generated/
+
+# env files & secrets (never commit)
+.env*
+!.env.example
+*.pem
+
+# misc
+.DS_Store
+*.log
+.vercel
+.railway
+
+# design exports (large; keep locally)
+/design/figma-make/node_modules

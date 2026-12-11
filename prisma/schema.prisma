@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// Better Auth
+// Must match what Better Auth expects. Check with:
+//   pnpm dlx @better-auth/cli generate --config src/lib/auth.ts
+// ─────────────────────────────────────────────
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  githubLogin   String? // user.additionalFields, set from the GitHub profile on sign-in
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions      Session[]
+  accounts      Account[]
+  installations Installation[]
+  runbooks      Runbook[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String // GitHub user id
+  providerId            String // "github"
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ─────────────────────────────────────────────
+// GitHub
+// ─────────────────────────────────────────────
+
+model Installation {
+  id                   String            @id @default(cuid())
+  githubInstallationId BigInt            @unique
+  accountLogin         String // user or org the app is installed on
+  accountType          GithubAccountType
+  installedById        String
+  installedBy          User              @relation(fields: [installedById], references: [id], onDelete: Cascade)
+  suspendedAt          DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  repositories Repository[]
+
+  @@index([installedById])
+  @@map("installations")
+}
+
+model Repository {
+  id             String       @id @default(cuid())
+  githubRepoId   BigInt       @unique
+  installationId String
+  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  fullName       String // "acme/api"
+  defaultBranch  String
+  isPrivate      Boolean
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([installationId])
+  @@map("repositories")
+}
+
+// ─────────────────────────────────────────────
+// Runbooks
+// ─────────────────────────────────────────────
+
+model Runbook {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug      String // later referenced from config: runbook = "remove-deprecated-logger"
+  title     String
+  contentMd String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, slug])
+  @@map("runbooks")
+}
+
+enum GithubAccountType {
+  USER
+  ORGANIZATION
+}
