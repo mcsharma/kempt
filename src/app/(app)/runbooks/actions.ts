@@ -99,7 +99,7 @@ export async function updateRunbook(
 
 export async function deleteRunbook(id: string): Promise<{ error?: string }> {
   const user = await requireUser();
-  // use_cases.runbookId is ON DELETE RESTRICT: say which use cases block it instead of failing.
+  // use_cases.runbookId has no ON DELETE action, so the delete would fail: say which use cases block it.
   const usedBy = await prisma.useCase.findMany({
     where: { runbookId: id, userId: user.id },
     select: { name: true },

@@ -89,9 +89,10 @@ async function Notice({ searchParams }: Pick<PageProps<"/repositories">, "search
 async function InstallationList() {
   const user = await requireUser();
   const installations = await prisma.installation.findMany({
-    where: { installedById: user.id },
+    // Removed rows are kept for the use cases that point at them, but not listed.
+    where: { installedById: user.id, removedAt: null },
     orderBy: { accountLogin: "asc" },
-    include: { repositories: { orderBy: { fullName: "asc" } } },
+    include: { repositories: { where: { removedAt: null }, orderBy: { fullName: "asc" } } },
   });
 
   if (installations.length === 0) {

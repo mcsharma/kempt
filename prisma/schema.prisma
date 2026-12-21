@@ -91,6 +91,9 @@ model Installation {
   installedById        String
   installedBy          User              @relation(fields: [installedById], references: [id], onDelete: Cascade)
   suspendedAt          DateTime?
+  // Set when a sync finds the user can no longer access this installation (app uninstalled).
+  // Soft delete: hard-deleting would cascade to repositories and their use cases.
+  removedAt            DateTime?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 
@@ -108,6 +111,9 @@ model Repository {
   fullName       String // "acme/api"
   defaultBranch  String
   isPrivate      Boolean
+  // Set when a sync no longer sees this repo (removed from the installation, or the
+  // installation is gone). Cleared if it comes back. Soft delete keeps use cases and history.
+  removedAt      DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -132,12 +138,14 @@ model UseCase {
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   // Treat as fixed after creation: tasks and changesets carry no repo of their own.
   repositoryId String
-  // TODO: Cascade means a repo dropped by a GitHub sync deletes its use cases and history.
-  // Switch to soft-deleting repositories before use cases hold real data.
-  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  // Restrict: a runbook in use can't be deleted until its use cases move off it.
+  // Repositories are soft-deleted (removedAt), so this only fires on a real delete, which
+  // must remove the use cases first. NoAction (checked at end of statement) rather than
+  // Restrict, so deleting a user still cascades through both paths.
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: NoAction)
+  // A runbook in use can't be deleted until its use cases move off it. NoAction, not
+  // Restrict: same reason as repository above.
   runbookId    String
-  runbook      Runbook    @relation(fields: [runbookId], references: [id], onDelete: Restrict)
+  runbook      Runbook    @relation(fields: [runbookId], references: [id], onDelete: NoAction)
   name         String
 
   // Directories relative to the repo root, no leading or trailing slash. A file is in scope

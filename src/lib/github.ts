@@ -84,7 +84,8 @@ async function syncInstallation(githubInstallationId: number, userId: string) {
       installedById: userId,
       suspendedAt,
     },
-    update: { accountLogin, accountType, suspendedAt },
+    // Clears removedAt: an installation that was gone is back (app reinstalled).
+    update: { accountLogin, accountType, suspendedAt, removedAt: null },
   });
 
   // A suspended installation can't mint tokens; keep the repos we already know about.
@@ -111,15 +112,19 @@ async function syncInstallation(githubInstallationId: number, userId: string) {
           fullName: repo.full_name,
           defaultBranch: repo.default_branch,
           isPrivate: repo.private,
+          removedAt: null,
         },
       }),
     ),
-    // Repositories removed from the installation on GitHub.
-    prisma.repository.deleteMany({
+    // Repositories removed from the installation on GitHub. Soft delete: their use
+    // cases and history stay, and the repo comes back if it is added again.
+    prisma.repository.updateMany({
       where: {
         installationId: installation.id,
         githubRepoId: { notIn: repos.map((r) => BigInt(r.id)) },
+        removedAt: null,
       },
+      data: { removedAt: new Date() },
     }),
   ]);
 }
@@ -147,12 +152,21 @@ export async function refreshInstallations(userId: string) {
     await syncInstallation(id, userId);
   }
 
-  await prisma.installation.deleteMany({
-    where: {
-      installedById: userId,
-      githubInstallationId: { notIn: [...allowed].map((id) => BigInt(id)) },
-    },
-  });
+  // Installations the user can no longer access (uninstalled, or access revoked).
+  // Soft delete them and their repositories, so use cases and history survive.
+  const gone = {
+    installedById: userId,
+    githubInstallationId: { notIn: [...allowed].map((id) => BigInt(id)) },
+    removedAt: null,
+  };
+  const removedAt = new Date();
+  await prisma.$transaction([
+    prisma.repository.updateMany({
+      where: { installation: gone, removedAt: null },
+      data: { removedAt },
+    }),
+    prisma.installation.updateMany({ where: gone, data: { removedAt } }),
+  ]);
 }
 
 export class InstallationAccessError extends Error {

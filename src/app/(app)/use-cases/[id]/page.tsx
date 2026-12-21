@@ -38,6 +38,7 @@ async function UseCaseEditor({ params }: Pick<PageProps<"/use-cases/[id]">, "par
       repositories={[useCase.repository]}
       runbooks={runbooks}
       submitLabel="Save"
+      warning={useCase.accessProblem}
       secondaryAction={
         <DeleteButton
           title={useCase.values.name}

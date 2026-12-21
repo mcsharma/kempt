@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LayoutGrid, Plus } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Empty,
@@ -22,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { TaskType } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
+import { repositoryAccessProblem, repositoryAccessSelect } from "@/lib/repositories";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { describeSchedule, readTaskOptions, taskTypeLabel } from "./use-case-config";
@@ -69,7 +71,7 @@ async function UseCaseList() {
       scheduleHour: true,
       timezone: true,
       changesetsPerRun: true,
-      repository: { select: { fullName: true } },
+      repository: { select: { fullName: true, ...repositoryAccessSelect } },
     },
     orderBy: { name: "asc" },
   });
@@ -120,6 +122,7 @@ async function UseCaseList() {
           </TableHeader>
           <TableBody>
             {useCases.map((useCase) => {
+              const accessProblem = repositoryAccessProblem(useCase.repository);
               const lintRule =
                 useCase.taskType === TaskType.LINT_FIX
                   ? readTaskOptions(useCase.taskOptions).lintRule
@@ -135,7 +138,18 @@ async function UseCaseList() {
                       {useCase.name}
                     </Link>
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{useCase.repository.fullName}</TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {useCase.repository.fullName}
+                    {accessProblem && (
+                      <Badge
+                        variant="destructive"
+                        title={accessProblem}
+                        className="ml-2 font-sans text-[11px]"
+                      >
+                        No access
+                      </Badge>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {taskTypeLabel(useCase.taskType)}
                     {lintRule && (

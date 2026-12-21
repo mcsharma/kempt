@@ -2,10 +2,10 @@
 
 import { useActionState, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, FolderGit2 } from "lucide-react";
+import { ArrowLeft, FolderGit2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Field } from "@/components/form-field";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -68,6 +68,7 @@ export function UseCaseForm({
   runbooks,
   submitLabel,
   secondaryAction,
+  warning,
 }: {
   heading: string;
   /** Set when editing: the repository is fixed after creation and shown under the heading. */
@@ -79,6 +80,8 @@ export function UseCaseForm({
   submitLabel: string;
   /** Rendered before the submit button, e.g. a delete button. */
   secondaryAction?: React.ReactNode;
+  /** Shown above the form, e.g. why the use case can't run right now. */
+  warning?: string | null;
 }) {
   const [state, formAction, pending] = useActionState(
     async (prev: UseCaseFormState, formData: FormData) => {
@@ -151,6 +154,20 @@ export function UseCaseForm({
           </div>
         </div>
       </header>
+
+      {warning && (
+        <Alert className="border-amber-200 bg-amber-50 text-amber-900">
+          <TriangleAlert />
+          <AlertTitle>This use case can&apos;t run</AlertTitle>
+          <AlertDescription className="text-amber-800">
+            {warning} Restore access on GitHub, then refresh{" "}
+            <Link href="/repositories" className="underline underline-offset-2">
+              Repositories
+            </Link>
+            .
+          </AlertDescription>
+        </Alert>
+      )}
 
       {state.error && (
         <Alert variant="destructive">

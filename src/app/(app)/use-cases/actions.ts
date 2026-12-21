@@ -6,6 +6,7 @@ import type { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { TaskType } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
+import { usableRepositoryWhere } from "@/lib/repositories";
 import { requireUser } from "@/lib/session";
 import {
   parsePathRules,
@@ -85,9 +86,9 @@ export async function createUseCase(
   const result = await parse(formData, user.id);
   if (!result.ok) return result.state;
 
-  // Only repositories from an installation this user connected.
+  // Only repositories from an installation this user connected, still accessible.
   const repository = await prisma.repository.findFirst({
-    where: { id: result.repositoryId, installation: { installedById: user.id } },
+    where: { id: result.repositoryId, ...usableRepositoryWhere(user.id) },
     select: { id: true },
   });
   if (!repository) return { fieldErrors: { repositoryId: "Choose a repository" } };
