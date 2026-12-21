@@ -27,6 +27,7 @@ model User {
   accounts      Account[]
   installations Installation[]
   runbooks      Runbook[]
+  useCases      UseCase[]
 
   @@map("user")
 }
@@ -110,8 +111,95 @@ model Repository {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
+  useCases UseCase[]
+
   @@index([installationId])
   @@map("repositories")
+}
+
+// ─────────────────────────────────────────────
+// Orchestration
+// UseCase: one recurring problem type to fix in one repository.
+// Task: one atomic fix (a lint error on a line range, one test to write).
+// Changeset: tasks grouped in the batching phase; the change Racer proposes, from being slated
+//   for execution until its PR is merged or abandoned. One agentic loop, one PR.
+// FileClaim: a file held by an in-flight changeset, so a use case never has two PRs on one file.
+// ─────────────────────────────────────────────
+
+model UseCase {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Treat as fixed after creation: tasks and changesets carry no repo of their own.
+  repositoryId String
+  // TODO: Cascade means a repo dropped by a GitHub sync deletes its use cases and history.
+  // Switch to soft-deleting repositories before use cases hold real data.
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  name         String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  tasks      Task[]
+  changesets Changeset[]
+  fileClaims FileClaim[]
+
+  @@index([userId])
+  @@index([repositoryId])
+  @@map("use_cases")
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  useCaseId   String
+  useCase     UseCase    @relation(fields: [useCaseId], references: [id], onDelete: Cascade)
+  filePath    String // relative to the repo root
+  lineStart   Int? // 1-based, inclusive; null when the task covers the whole file
+  lineEnd     Int?
+  commitHash  String // commit the task was found at, so line numbers stay meaningful
+  description String // short, like a lint message: "'foo' is assigned but never used"
+  // Stable id for "this spot of code" across scans: sha256(filePath + normalized flagged line(s)).
+  // No line number or commit, so it survives unrelated edits. Not unique: the same spot recurs
+  // across runs. Used to remember rejected fixes.
+  fingerprint String
+  changesetId String? // null until the batching phase picks it up
+  changeset   Changeset? @relation(fields: [changesetId], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now())
+
+  @@index([useCaseId, fingerprint])
+  @@index([changesetId])
+  @@map("tasks")
+}
+
+model Changeset {
+  id          String          @id @default(cuid())
+  useCaseId   String
+  useCase     UseCase         @relation(fields: [useCaseId], references: [id], onDelete: Cascade)
+  status      ChangesetStatus @default(PENDING)
+  description String
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  tasks      Task[]
+  fileClaims FileClaim[]
+
+  @@index([useCaseId, status])
+  @@map("changesets")
+}
+
+// Taken in the same transaction that creates the changeset, with
+// createManyAndReturn({ skipDuplicates: true }): a run keeps only the files it won.
+// Deleted when the changeset reaches a final state (MERGED, ABANDONED, FAILED, CANCELLED).
+model FileClaim {
+  useCaseId   String
+  useCase     UseCase   @relation(fields: [useCaseId], references: [id], onDelete: Cascade)
+  filePath    String
+  changesetId String
+  changeset   Changeset @relation(fields: [changesetId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@id([useCaseId, filePath])
+  @@index([changesetId])
+  @@map("file_claims")
 }
 
 // ─────────────────────────────────────────────
@@ -135,4 +223,14 @@ model Runbook {
 enum GithubAccountType {
   USER
   ORGANIZATION
+}
+
+enum ChangesetStatus {
+  PENDING // slated, waiting for an agent session
+  RUNNING // agentic loop in progress
+  IN_REVIEW // PR open
+  MERGED // final
+  ABANDONED // final: PR closed without merging; the "rejected" signal for fingerprints
+  FAILED // final: the agent couldn't produce a PR
+  CANCELLED // final
 }
