@@ -97,8 +97,20 @@ export async function updateRunbook(
   return { savedAt: Date.now() };
 }
 
-export async function deleteRunbook(id: string) {
+export async function deleteRunbook(id: string): Promise<{ error?: string }> {
   const user = await requireUser();
+  // use_cases.runbookId is ON DELETE RESTRICT: say which use cases block it instead of failing.
+  const usedBy = await prisma.useCase.findMany({
+    where: { runbookId: id, userId: user.id },
+    select: { name: true },
+    orderBy: { name: "asc" },
+  });
+  if (usedBy.length) {
+    const names = usedBy.map((u) => `“${u.name}”`).join(", ");
+    return {
+      error: `This runbook is used by ${usedBy.length === 1 ? "the use case" : "use cases"} ${names}. Switch ${usedBy.length === 1 ? "it" : "them"} to another runbook first.`,
+    };
+  }
   await prisma.runbook.deleteMany({ where: { id, userId: user.id } });
   revalidatePath("/runbooks", "layout");
   redirect("/runbooks");

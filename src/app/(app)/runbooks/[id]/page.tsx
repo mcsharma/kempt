@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { DeleteButton } from "@/components/delete-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { deleteRunbook, updateRunbook } from "../actions";
 import { RunbookForm } from "../runbook-form";
-import { DeleteRunbookButton } from "./delete-button";
 
 export const metadata: Metadata = { title: "Edit runbook" };
 
@@ -35,7 +35,11 @@ async function RunbookEditor({ params }: Pick<PageProps<"/runbooks/[id]">, "para
       initial={runbook}
       submitLabel="Save"
       secondaryAction={
-        <DeleteRunbookButton title={runbook.title} action={deleteRunbook.bind(null, runbook.id)} />
+        <DeleteButton
+          title={runbook.title}
+          noun="runbook"
+          action={deleteRunbook.bind(null, runbook.id)}
+        />
       }
     />
   );

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookText, FolderGit2 } from "lucide-react";
+import { BookText, FolderGit2, LayoutGrid } from "lucide-react";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sidebar";
 
 export const navLinks = [
+  { href: "/use-cases", label: "Use cases", icon: LayoutGrid },
   { href: "/repositories", label: "Repositories", icon: FolderGit2 },
   { href: "/runbooks", label: "Runbooks", icon: BookText },
 ] as const;

@@ -135,9 +135,30 @@ model UseCase {
   // TODO: Cascade means a repo dropped by a GitHub sync deletes its use cases and history.
   // Switch to soft-deleting repositories before use cases hold real data.
   repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  // Restrict: a runbook in use can't be deleted until its use cases move off it.
+  runbookId    String
+  runbook      Runbook    @relation(fields: [runbookId], references: [id], onDelete: Restrict)
   name         String
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+
+  // Directories relative to the repo root, no leading or trailing slash. A file is in scope
+  // when it is under some include (or includes is empty: the whole repo) and under no exclude.
+  includePaths String[]
+  excludePaths String[]
+
+  taskType    TaskType
+  // Settings specific to taskType, validated by the zod schema in use-cases/schema.ts.
+  // LINT_FIX: { lintRule: string }. Other types: {}.
+  taskOptions Json     @default("{}")
+
+  // Runs at scheduleHour:00 in timezone on each of scheduleDays (0 = Sunday … 6 = Saturday).
+  // Daily, weekdays, weekends, weekly and custom days are all just day sets.
+  scheduleDays     Int[]
+  scheduleHour     Int // 0–23
+  timezone         String // IANA, e.g. "America/Los_Angeles"
+  changesetsPerRun Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   tasks      Task[]
   changesets Changeset[]
@@ -145,6 +166,7 @@ model UseCase {
 
   @@index([userId])
   @@index([repositoryId])
+  @@index([runbookId])
   @@map("use_cases")
 }
 
@@ -216,6 +238,8 @@ model Runbook {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  useCases UseCase[]
+
   @@unique([userId, slug])
   @@map("runbooks")
 }
@@ -223,6 +247,14 @@ model Runbook {
 enum GithubAccountType {
   USER
   ORGANIZATION
+}
+
+enum TaskType {
+  REFACTOR
+  FIX_TESTS
+  WRITE_TESTS
+  LINT_FIX
+  CODE_MIGRATION
 }
 
 enum ChangesetStatus {
