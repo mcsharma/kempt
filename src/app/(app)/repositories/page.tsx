@@ -50,7 +50,7 @@ export default function RepositoriesPage({ searchParams }: PageProps<"/repositor
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Repositories</h1>
           <p className="text-sm text-muted-foreground">
-            Repositories the Racer GitHub App can access. Choose which ones on GitHub.
+            Repositories the Kempt GitHub App can access. Choose which ones on GitHub.
           </p>
         </div>
         <div className="flex gap-2">
@@ -103,7 +103,7 @@ async function InstallationList() {
           </EmptyMedia>
           <EmptyTitle>No repositories connected</EmptyTitle>
           <EmptyDescription>
-            Install the Racer GitHub App on your account or an organization, and choose the
+            Install the Kempt GitHub App on your account or an organization, and choose the
             repositories it can work on.
           </EmptyDescription>
         </EmptyHeader>

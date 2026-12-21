@@ -50,7 +50,7 @@
 }
 
 :root {
-  /* Palette from the Racer Figma file: zinc neutrals, indigo-600 accent, 6px radius. */
+  /* Palette from the Figma file: zinc neutrals, indigo-600 accent, 6px radius. */
   --background: #ffffff;
   --foreground: #18181b;
   --card: #ffffff;

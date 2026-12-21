@@ -121,7 +121,7 @@ model Repository {
 // Orchestration
 // UseCase: one recurring problem type to fix in one repository.
 // Task: one atomic fix (a lint error on a line range, one test to write).
-// Changeset: tasks grouped in the batching phase; the change Racer proposes, from being slated
+// Changeset: tasks grouped in the batching phase; the change Kempt proposes, from being slated
 //   for execution until its PR is merged or abandoned. One agentic loop, one PR.
 // FileClaim: a file held by an in-flight changeset, so a use case never has two PRs on one file.
 // ─────────────────────────────────────────────

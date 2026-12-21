@@ -1,6 +1,6 @@
 import { Suspense, type CSSProperties } from "react";
 import Link from "next/link";
-import { RacerLogo } from "@/components/racer-logo";
+import { KemptLogo } from "@/components/kempt-logo";
 import {
   Sidebar,
   SidebarContent,
@@ -23,7 +23,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <Sidebar>
         <SidebarHeader className="h-16 justify-center px-[22px]">
           <Link href="/repositories" className="w-fit">
-            <RacerLogo />
+            <KemptLogo />
           </Link>
         </SidebarHeader>
         <SidebarContent>

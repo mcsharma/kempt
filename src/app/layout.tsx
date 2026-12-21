@@ -14,7 +14,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Racer", template: "%s · Racer" },
+  title: { default: "Kempt", template: "%s · Kempt" },
   description: "Schedule AI coding agents to fix recurring problems across a codebase.",
 };
 

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Lock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { GithubIcon } from "@/components/github-icon";
-import { RacerLogo } from "@/components/racer-logo";
+import { KemptLogo } from "@/components/kempt-logo";
 import { getSession } from "@/lib/session";
 import { SignInButton } from "./sign-in-button";
 
@@ -14,7 +14,7 @@ export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
     <div className="flex flex-1 flex-col bg-zinc-50">
       <header className="flex h-[72px] shrink-0 items-center border-b bg-background px-6">
-        <RacerLogo />
+        <KemptLogo />
       </header>
       <main className="flex flex-1 items-center justify-center p-6">
         <Card className="w-full max-w-[462px] gap-[22px] rounded-lg p-8 shadow-none ring-border">
@@ -24,7 +24,7 @@ export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
             </span>
             <div className="space-y-[5px]">
               <CardTitle className="text-[34px] leading-[47px] font-bold tracking-[-0.03em]">
-                Racer
+                Kempt
               </CardTitle>
               <CardDescription className="text-[13px] leading-[18px] text-zinc-600">
                 Schedule recurring AI fixes, one pull request at a time.

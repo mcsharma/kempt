@@ -1,4 +1,4 @@
-# Racer
+# Kempt
 
 Schedule AI coding agents to fix one recurring problem across a repository, in small batches that people review as pull requests.
 
