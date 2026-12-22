@@ -18,7 +18,9 @@
     "postdb:migrate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "agent": "tsx src/agent/cli.ts",
+    "agent:seed": "tsx src/agent/seed-changeset.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -31,6 +33,7 @@
     "next": "16.5.1",
     "next-themes": "^0.4.6",
     "octokit": "^5.0.7",
+    "openai": "^7.80.0",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -5,10 +5,11 @@ import { GithubAccountType } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
+import { normalizePrivateKey } from "@/lib/github-app";
 
 const githubApp = new App({
   appId: env.GITHUB_APP_ID,
-  privateKey: env.GITHUB_PRIVATE_KEY,
+  privateKey: normalizePrivateKey(env.GITHUB_PRIVATE_KEY),
 });
 
 export const installAppUrl = `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`;

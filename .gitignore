@@ -27,3 +27,6 @@ next-env.d.ts
 
 # design exports (large; keep locally)
 /design/figma-make/node_modules
+
+# agent scratch workspaces & run transcripts
+/.kempt-work/
