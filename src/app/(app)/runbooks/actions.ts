@@ -99,16 +99,26 @@ export async function updateRunbook(
 
 export async function deleteRunbook(id: string): Promise<{ error?: string }> {
   const user = await requireUser();
-  // use_cases.runbookId has no ON DELETE action, so the delete would fail: say which use cases block it.
-  const usedBy = await prisma.useCase.findMany({
-    where: { runbookId: id, userId: user.id },
-    select: { name: true },
-    orderBy: { name: "asc" },
-  });
+  // use_cases.runbookId and changesets.runbookId have no ON DELETE action, so the delete would fail.
+  const [usedBy, changesetCount] = await Promise.all([
+    prisma.useCase.findMany({
+      where: { runbookId: id, userId: user.id },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.changeset.count({
+      where: { runbookId: id, userId: user.id },
+    }),
+  ]);
   if (usedBy.length) {
     const names = usedBy.map((u) => `“${u.name}”`).join(", ");
     return {
       error: `This runbook is used by ${usedBy.length === 1 ? "the use case" : "use cases"} ${names}. Switch ${usedBy.length === 1 ? "it" : "them"} to another runbook first.`,
+    };
+  }
+  if (changesetCount > 0) {
+    return {
+      error: `This runbook is referenced by ${changesetCount} ${changesetCount === 1 ? "changeset" : "changesets"} and cannot be deleted.`,
     };
   }
   await prisma.runbook.deleteMany({ where: { id, userId: user.id } });

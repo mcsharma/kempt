@@ -28,6 +28,8 @@ model User {
   installations Installation[]
   runbooks      Runbook[]
   useCases      UseCase[]
+  tasks         Task[]
+  changesets    Changeset[]
 
   @@map("user")
 }
@@ -117,7 +119,8 @@ model Repository {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  useCases UseCase[]
+  useCases   UseCase[]
+  changesets Changeset[]
 
   @@index([installationId])
   @@map("repositories")
@@ -136,7 +139,7 @@ model UseCase {
   id           String     @id @default(cuid())
   userId       String
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  // Treat as fixed after creation: tasks and changesets carry no repo of their own.
+  // Treat as fixed after creation so a use case stays scoped to one repository.
   repositoryId String
   // Repositories are soft-deleted (removedAt), so this only fires on a real delete, which
   // must remove the use cases first. NoAction (checked at end of statement) rather than
@@ -154,7 +157,7 @@ model UseCase {
   excludePaths String[]
 
   taskType    TaskType
-  // Settings specific to taskType, validated by the zod schema in use-cases/schema.ts.
+  // Settings specific to taskType, validated by the zod schema in use-cases/use-case-config.ts.
   // LINT_FIX: { lintRule: string }. Other types: {}.
   taskOptions Json     @default("{}")
 
@@ -180,8 +183,10 @@ model UseCase {
 
 model Task {
   id          String     @id @default(cuid())
-  useCaseId   String
-  useCase     UseCase    @relation(fields: [useCaseId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  useCaseId   String?
+  useCase     UseCase?   @relation(fields: [useCaseId], references: [id], onDelete: SetNull)
   filePath    String // relative to the repo root
   lineStart   Int? // 1-based, inclusive; null when the task covers the whole file
   lineEnd     Int?
@@ -195,15 +200,35 @@ model Task {
   changeset   Changeset? @relation(fields: [changesetId], references: [id], onDelete: SetNull)
   createdAt   DateTime   @default(now())
 
+  @@index([userId])
   @@index([useCaseId, fingerprint])
   @@index([changesetId])
   @@map("tasks")
 }
 
 model Changeset {
-  id          String          @id @default(cuid())
-  useCaseId   String
-  useCase     UseCase         @relation(fields: [useCaseId], references: [id], onDelete: Cascade)
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Record-keeping edge to the UseCase that created this changeset. Survives UseCase
+  // deletion so history and in-flight work stay self-contained; the agent never needs UseCase.
+  useCaseId    String?
+  useCase      UseCase?        @relation(fields: [useCaseId], references: [id], onDelete: SetNull)
+  repositoryId String
+  // Repositories are soft-deleted (removedAt). NoAction (checked at end of statement)
+  // blocks accidental hard-deletes while still letting deleting a User cascade cleanly.
+  repository   Repository      @relation(fields: [repositoryId], references: [id], onDelete: NoAction)
+  // Live edge to the runbook so the agent reads the current instructions at run time.
+  // NoAction, not Restrict: same reason as repository above.
+  runbookId    String
+  runbook      Runbook         @relation(fields: [runbookId], references: [id], onDelete: NoAction)
+
+  // Imprinted from the repository and use case at creation time so an agent invoked with
+  // `--changeset=<ID>` has everything it needs without reading UseCase.
+  baseBranch  String
+  taskType    TaskType
+  taskOptions Json            @default("{}")
+
   status      ChangesetStatus @default(PENDING)
   description String
   createdAt   DateTime        @default(now())
@@ -212,7 +237,10 @@ model Changeset {
   tasks      Task[]
   fileClaims FileClaim[]
 
+  @@index([userId, status])
   @@index([useCaseId, status])
+  @@index([repositoryId])
+  @@index([runbookId])
   @@map("changesets")
 }
 
@@ -246,7 +274,8 @@ model Runbook {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  useCases UseCase[]
+  useCases   UseCase[]
+  changesets Changeset[]
 
   @@unique([userId, slug])
   @@map("runbooks")
