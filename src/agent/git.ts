@@ -60,11 +60,11 @@ export async function cloneRepository(opts: CloneOptions): Promise<void> {
   ]);
 }
 
-export async function checkoutChangesetBranch(
+export async function checkoutChangeRequestBranch(
   workdir: string,
-  changesetId: string,
+  changeRequestId: string,
 ): Promise<{ branchName: string; baseCommitSha: string }> {
-  const branchName = `kempt/${changesetId}`;
+  const branchName = `kempt/${changeRequestId}`;
   await runGit(["checkout", "-b", branchName], workdir);
   const baseCommitSha = await runGit(["rev-parse", "HEAD"], workdir);
   return { branchName, baseCommitSha };

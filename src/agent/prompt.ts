@@ -1,6 +1,6 @@
 import { TaskType } from "@/generated/prisma/enums";
 
-export type PromptChangeset = {
+export type PromptChangeRequest = {
   id: string;
   description: string;
   baseBranch: string;
@@ -63,10 +63,10 @@ function formatLineRange(lineStart: number | null, lineEnd: number | null): stri
 }
 
 export function buildPrompts(
-  changeset: PromptChangeset,
+  changeRequest: PromptChangeRequest,
   baseCommitSha: string,
 ): { systemPrompt: string; userPrompt: string } {
-  const taskGuidance = describeTaskTypeGuidance(changeset.taskType, changeset.taskOptions);
+  const taskGuidance = describeTaskTypeGuidance(changeRequest.taskType, changeRequest.taskOptions);
 
   const systemPrompt = [
     "You are Kempt, an autonomous software engineering agent making focused, review-ready code changes in a git repository.",
@@ -81,14 +81,14 @@ export function buildPrompts(
     "",
     taskGuidance,
     "",
-    `<runbook title="${changeset.runbook.title}" slug="${changeset.runbook.slug}">`,
-    changeset.runbook.contentMd.trim() || "(No additional runbook instructions provided.)",
+    `<runbook title="${changeRequest.runbook.title}" slug="${changeRequest.runbook.slug}">`,
+    changeRequest.runbook.contentMd.trim() || "(No additional runbook instructions provided.)",
     "</runbook>",
   ].join("\n");
 
   const taskLines =
-    changeset.tasks.length > 0
-      ? changeset.tasks.map((task, idx) => {
+    changeRequest.tasks.length > 0
+      ? changeRequest.tasks.map((task, idx) => {
           const range = formatLineRange(task.lineStart, task.lineEnd);
           const shaNote =
             task.commitHash && task.commitHash !== baseCommitSha
@@ -96,15 +96,15 @@ export function buildPrompts(
               : "";
           return `${idx + 1}. \`${task.filePath}\` (${range})${shaNote}: ${task.description}`;
         })
-      : ["(No individual task rows attached; follow the changeset description and runbook.)"];
+      : ["(No individual task rows attached; follow the change request description and runbook.)"];
 
   const userPrompt = [
-    `Repository: ${changeset.repository.fullName}`,
-    `Branch: ${changeset.baseBranch} (HEAD ${baseCommitSha.slice(0, 10)})`,
-    `Changeset ID: ${changeset.id}`,
+    `Repository: ${changeRequest.repository.fullName}`,
+    `Branch: ${changeRequest.baseBranch} (HEAD ${baseCommitSha.slice(0, 10)})`,
+    `Change Request ID: ${changeRequest.id}`,
     "",
     "Goal:",
-    changeset.description,
+    changeRequest.description,
     "",
     "Assigned tasks:",
     ...taskLines,

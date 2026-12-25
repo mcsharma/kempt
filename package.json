@@ -20,7 +20,7 @@
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
     "agent": "tsx src/agent/cli.ts",
-    "agent:seed": "tsx src/agent/seed-changeset.ts"
+    "agent:seed": "tsx src/agent/seed-change-request.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

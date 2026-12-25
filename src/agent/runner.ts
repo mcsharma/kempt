@@ -4,17 +4,17 @@ import { mintRepoAccessToken } from "@/lib/github-app";
 import { createPrismaClient } from "@/lib/prisma-client";
 import { repositoryAccessProblem, repositoryAccessSelect } from "@/lib/repositories";
 import { loadAgentEnv } from "./env";
-import { checkoutChangesetBranch, cloneRepository, commitAllChanges } from "./git";
+import { checkoutChangeRequestBranch, cloneRepository, commitAllChanges } from "./git";
 import { createLlmClient } from "./llm";
 import { runAgentLoop, type TokenUsage } from "./loop";
 import { buildPrompts } from "./prompt";
 import { LocalWorkspace } from "./workspace";
 
-export type RunChangesetOptions = {
-  changesetId: string;
+export type RunChangeRequestOptions = {
+  changeRequestId: string;
   /** Optional local git repo path to clone from instead of GitHub. */
   localRepoPath?: string;
-  /** Optional workdir path (default: `.kempt-work/<changesetId>`). */
+  /** Optional workdir path (default: `.kempt-work/<changeRequestId>`). */
   workdir?: string;
   /** Maximum LLM turns before aborting (default: 35). */
   maxSteps?: number;
@@ -23,10 +23,10 @@ export type RunChangesetOptions = {
   log?: (message: string) => void;
 };
 
-export type RunChangesetResult =
+export type RunChangeRequestResult =
   | {
       outcome: "committed";
-      changesetId: string;
+      changeRequestId: string;
       repositoryFullName: string;
       branchName: string;
       baseCommitSha: string;
@@ -40,7 +40,7 @@ export type RunChangesetResult =
     }
   | {
       outcome: "failed" | "max_steps";
-      changesetId: string;
+      changeRequestId: string;
       repositoryFullName: string;
       reason: string;
       workdir: string;
@@ -50,18 +50,20 @@ export type RunChangesetResult =
     };
 
 /**
- * End-to-end entrypoint for executing a single Changeset and producing a local git commit.
+ * End-to-end entrypoint for executing a single ChangeRequest and producing a local git commit.
  * Designed to be invoked both by `src/agent/cli.ts` and later by a Temporal activity.
  */
-export async function runChangesetAgent(options: RunChangesetOptions): Promise<RunChangesetResult> {
+export async function runChangeRequestAgent(
+  options: RunChangeRequestOptions,
+): Promise<RunChangeRequestResult> {
   const log = options.log ?? ((msg: string) => console.log(msg));
   const env = loadAgentEnv();
   const prisma = createPrismaClient(env.DATABASE_URL);
 
   try {
-    // 1. Load Changeset purely from its own edges — never touches UseCase.
-    const changeset = await prisma.changeset.findUnique({
-      where: { id: options.changesetId },
+    // 1. Load ChangeRequest purely from its own edges — never touches Campaign.
+    const changeRequest = await prisma.changeRequest.findUnique({
+      where: { id: options.changeRequestId },
       select: {
         id: true,
         description: true,
@@ -105,24 +107,24 @@ export async function runChangesetAgent(options: RunChangesetOptions): Promise<R
       },
     });
 
-    if (!changeset) {
-      throw new Error(`Changeset not found: ${options.changesetId}`);
+    if (!changeRequest) {
+      throw new Error(`ChangeRequest not found: ${options.changeRequestId}`);
     }
 
-    const accessProblem = repositoryAccessProblem(changeset.repository);
+    const accessProblem = repositoryAccessProblem(changeRequest.repository);
     if (accessProblem) {
       if (options.localRepoPath) {
         log(`Warning: ${accessProblem} (continuing because --local-repo was provided)`);
       } else {
-        throw new Error(`Cannot run changeset ${changeset.id}: ${accessProblem}`);
+        throw new Error(`Cannot run change request ${changeRequest.id}: ${accessProblem}`);
       }
     }
 
     const workRoot = path.resolve(process.cwd(), ".kempt-work");
     const workdir = options.workdir
       ? path.resolve(options.workdir)
-      : path.join(workRoot, changeset.id);
-    const transcriptPath = path.join(workRoot, `${changeset.id}.jsonl`);
+      : path.join(workRoot, changeRequest.id);
+    const transcriptPath = path.join(workRoot, `${changeRequest.id}.jsonl`);
 
     // 2. Prepare workspace & branch.
     let accessToken: string | undefined;
@@ -132,34 +134,37 @@ export async function runChangesetAgent(options: RunChangesetOptions): Promise<R
           "GITHUB_APP_ID and GITHUB_PRIVATE_KEY are required to clone from GitHub (or pass --local-repo=<path>).",
         );
       }
-      log(`Minting repo-scoped GitHub token for ${changeset.repository.fullName}...`);
+      log(`Minting repo-scoped GitHub token for ${changeRequest.repository.fullName}...`);
       accessToken = await mintRepoAccessToken({
         appId: env.GITHUB_APP_ID,
         privateKey: env.GITHUB_PRIVATE_KEY,
-        githubInstallationId: changeset.repository.installation.githubInstallationId,
-        githubRepoId: changeset.repository.githubRepoId,
+        githubInstallationId: changeRequest.repository.installation.githubInstallationId,
+        githubRepoId: changeRequest.repository.githubRepoId,
       });
     }
 
     log(
       options.localRepoPath
-        ? `Cloning local repo ${options.localRepoPath} (${changeset.baseBranch}) -> ${workdir}`
-        : `Cloning ${changeset.repository.fullName} (${changeset.baseBranch}) -> ${workdir}`,
+        ? `Cloning local repo ${options.localRepoPath} (${changeRequest.baseBranch}) -> ${workdir}`
+        : `Cloning ${changeRequest.repository.fullName} (${changeRequest.baseBranch}) -> ${workdir}`,
     );
 
     await cloneRepository({
       workdir,
-      fullName: changeset.repository.fullName,
-      baseBranch: changeset.baseBranch,
+      fullName: changeRequest.repository.fullName,
+      baseBranch: changeRequest.baseBranch,
       accessToken,
       localRepoPath: options.localRepoPath,
     });
 
-    const { branchName, baseCommitSha } = await checkoutChangesetBranch(workdir, changeset.id);
+    const { branchName, baseCommitSha } = await checkoutChangeRequestBranch(
+      workdir,
+      changeRequest.id,
+    );
     log(`Checked out ${branchName} at ${baseCommitSha.slice(0, 10)}`);
 
     // 3. Build prompts and run the Muse Ember 1.1 loop.
-    const { systemPrompt, userPrompt } = buildPrompts(changeset, baseCommitSha);
+    const { systemPrompt, userPrompt } = buildPrompts(changeRequest, baseCommitSha);
     const llm = createLlmClient({
       apiKey: env.LLM_API_KEY,
       baseURL: env.LLM_BASE_URL,
@@ -190,8 +195,8 @@ export async function runChangesetAgent(options: RunChangesetOptions): Promise<R
       }
       return {
         outcome: loopResult.outcome,
-        changesetId: changeset.id,
-        repositoryFullName: changeset.repository.fullName,
+        changeRequestId: changeRequest.id,
+        repositoryFullName: changeRequest.repository.fullName,
         reason,
         workdir,
         transcriptPath,
@@ -212,8 +217,8 @@ export async function runChangesetAgent(options: RunChangesetOptions): Promise<R
 
     return {
       outcome: "committed",
-      changesetId: changeset.id,
-      repositoryFullName: changeset.repository.fullName,
+      changeRequestId: changeRequest.id,
+      repositoryFullName: changeRequest.repository.fullName,
       branchName,
       baseCommitSha,
       commitSha,

@@ -134,7 +134,7 @@ export const AGENT_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "fail",
       description:
-        "Signal that the changeset cannot be completed (e.g. already fixed, blocked, or ambiguous).",
+        "Signal that the change request cannot be completed (e.g. already fixed, blocked, or ambiguous).",
       parameters: {
         type: "object",
         properties: {

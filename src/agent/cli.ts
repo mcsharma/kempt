@@ -1,11 +1,11 @@
 import { parseArgs } from "node:util";
-import { runChangesetAgent } from "./runner";
+import { runChangeRequestAgent } from "./runner";
 
 const USAGE = `Usage:
-  pnpm agent --changeset=<ID> [options]
+  pnpm agent --change-request=<ID> [options]
 
 Options:
-  --changeset <id>       Changeset ID to execute (required)
+  --change-request <id>  ChangeRequest ID to execute (required)
   --local-repo <path>    Clone from a local git repo instead of GitHub
   --workdir <path>       Custom working directory (default: .kempt-work/<id>)
   --max-steps <n>        Maximum agent turns (default: 35)
@@ -16,7 +16,7 @@ async function main() {
   const { values } = parseArgs({
     args: process.argv.slice(2),
     options: {
-      changeset: { type: "string" },
+      "change-request": { type: "string" },
       "local-repo": { type: "string" },
       workdir: { type: "string" },
       "max-steps": { type: "string" },
@@ -32,9 +32,9 @@ async function main() {
     return;
   }
 
-  const changesetId = values.changeset?.trim();
-  if (!changesetId) {
-    console.error("Error: --changeset=<ID> is required.\n");
+  const changeRequestId = values["change-request"]?.trim();
+  if (!changeRequestId) {
+    console.error("Error: --change-request=<ID> is required.\n");
     console.error(USAGE);
     process.exitCode = 1;
     return;
@@ -53,8 +53,8 @@ async function main() {
     maxSteps = parsed;
   }
 
-  const result = await runChangesetAgent({
-    changesetId,
+  const result = await runChangeRequestAgent({
+    changeRequestId,
     localRepoPath: values["local-repo"],
     workdir: values.workdir,
     maxSteps,
@@ -63,7 +63,7 @@ async function main() {
 
   console.log("");
   if (result.outcome === "committed") {
-    console.log("Changeset committed successfully.");
+    console.log("Change request committed successfully.");
     console.log(`  Repository:  ${result.repositoryFullName}`);
     console.log(`  Branch:      ${result.branchName}`);
     console.log(`  Commit:      ${result.commitSha}`);
@@ -81,7 +81,7 @@ async function main() {
     return;
   }
 
-  console.error(`Changeset did not produce a commit (${result.outcome}).`);
+  console.error(`Change request did not produce a commit (${result.outcome}).`);
   console.error(`  Reason:      ${result.reason}`);
   console.error(`  Steps:       ${result.steps}`);
   console.error(
