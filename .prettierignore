@@ -7,3 +7,5 @@ next-env.d.ts
 AGENTS.md
 # Markdown is hand-wrapped
 *.md
+# Agent scratch workspaces & run transcripts
+.kempt-work/
