@@ -28,7 +28,7 @@ export function DeleteButton({
   className,
 }: {
   title: string;
-  /** "runbook", "use case": used in the confirm button. */
+  /** "runbook", "campaign": used in the confirm button. */
   noun: string;
   action: () => Promise<{ error?: string } | void>;
   /** Extra classes for the trigger button. */

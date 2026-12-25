@@ -26,42 +26,42 @@ import { prisma } from "@/lib/db";
 import { repositoryAccessProblem, repositoryAccessSelect } from "@/lib/repositories";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { describeSchedule, readTaskOptions, taskTypeLabel } from "./use-case-config";
+import { describeSchedule, readTaskOptions, taskTypeLabel } from "./campaign-config";
 
-export const metadata: Metadata = { title: "Use cases" };
+export const metadata: Metadata = { title: "Campaigns" };
 
 const primaryButton = cn(
   buttonVariants({ size: "lg" }),
   "gap-[7px] px-3 text-[13px] font-semibold",
 );
 
-export default function UseCasesPage() {
+export default function CampaignsPage() {
   return (
     <div className="flex flex-col gap-[22px]">
       <header className="flex items-center gap-4">
         <div className="min-w-0 flex-1 space-y-1">
-          <h1 className="text-3xl leading-[42px] font-bold tracking-[-0.03em]">Use cases</h1>
+          <h1 className="text-3xl leading-[42px] font-bold tracking-[-0.03em]">Campaigns</h1>
           <p className="text-[13px] leading-[18px] text-zinc-600">
             Schedule agents to fix recurring issues across your repositories.
           </p>
         </div>
-        <Link href="/use-cases/new" className={primaryButton}>
+        <Link href="/campaigns/new" className={primaryButton}>
           <Plus />
-          New use case
+          New campaign
         </Link>
       </header>
 
       <Suspense fallback={<Skeleton className="h-[240px] w-full" />}>
-        <UseCaseList />
+        <CampaignList />
       </Suspense>
     </div>
   );
 }
 
-async function UseCaseList() {
+async function CampaignList() {
   const user = await requireUser();
-  const useCases = await prisma.useCase.findMany({
-    where: { userId: user.id },
+  const campaigns = await prisma.campaign.findMany({
+    where: { userId: user.id, archivedAt: null },
     select: {
       id: true,
       name: true,
@@ -70,13 +70,13 @@ async function UseCaseList() {
       scheduleDays: true,
       scheduleHour: true,
       timezone: true,
-      changesetsPerRun: true,
+      changeRequestsPerRun: true,
       repository: { select: { fullName: true, ...repositoryAccessSelect } },
     },
     orderBy: { name: "asc" },
   });
 
-  if (useCases.length === 0) {
+  if (campaigns.length === 0) {
     return (
       <Empty className="h-[240px] flex-none gap-[15px] rounded-lg border border-solid bg-zinc-50 p-8">
         <EmptyHeader className="max-w-[420px] gap-1.5">
@@ -87,17 +87,17 @@ async function UseCaseList() {
             <LayoutGrid strokeWidth={1.5} />
           </EmptyMedia>
           <EmptyTitle className="text-xl leading-7 font-semibold tracking-normal">
-            No use cases yet
+            No campaigns yet
           </EmptyTitle>
           <EmptyDescription className="text-[13px] leading-[18px] text-zinc-600">
-            Create a use case to define a recurring fix, choose a schedule, and have Kempt open pull
+            Create a campaign to define a recurring fix, choose a schedule, and have Kempt open pull
             requests for review.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Link href="/use-cases/new" className={primaryButton}>
+          <Link href="/campaigns/new" className={primaryButton}>
             <Plus />
-            Create use case
+            Create campaign
           </Link>
         </EmptyContent>
       </Empty>
@@ -107,7 +107,7 @@ async function UseCaseList() {
   return (
     <div className="flex flex-col gap-2">
       <p className="self-end text-xs text-muted-foreground">
-        {useCases.length} use case{useCases.length === 1 ? "" : "s"}
+        {campaigns.length} campaign{campaigns.length === 1 ? "" : "s"}
       </p>
       <div className="overflow-hidden rounded-lg border">
         <Table className="text-[13px]">
@@ -121,25 +121,25 @@ async function UseCaseList() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {useCases.map((useCase) => {
-              const accessProblem = repositoryAccessProblem(useCase.repository);
+            {campaigns.map((campaign) => {
+              const accessProblem = repositoryAccessProblem(campaign.repository);
               const lintRule =
-                useCase.taskType === TaskType.LINT_FIX
-                  ? readTaskOptions(useCase.taskOptions).lintRule
+                campaign.taskType === TaskType.LINT_FIX
+                  ? readTaskOptions(campaign.taskOptions).lintRule
                   : undefined;
               return (
-                <TableRow key={useCase.id} className="relative">
+                <TableRow key={campaign.id} className="relative">
                   <TableCell className="h-14 px-4 font-semibold">
                     {/* The link covers the whole row. */}
                     <Link
-                      href={`/use-cases/${useCase.id}`}
+                      href={`/campaigns/${campaign.id}`}
                       className="after:absolute after:inset-0 hover:underline"
                     >
-                      {useCase.name}
+                      {campaign.name}
                     </Link>
                   </TableCell>
                   <TableCell className="font-mono text-xs">
-                    {useCase.repository.fullName}
+                    {campaign.repository.fullName}
                     {accessProblem && (
                       <Badge
                         variant="destructive"
@@ -151,7 +151,7 @@ async function UseCaseList() {
                     )}
                   </TableCell>
                   <TableCell>
-                    {taskTypeLabel(useCase.taskType)}
+                    {taskTypeLabel(campaign.taskType)}
                     {lintRule && (
                       <span className="ml-1.5 font-mono text-xs text-muted-foreground">
                         {lintRule}
@@ -159,11 +159,11 @@ async function UseCaseList() {
                     )}
                   </TableCell>
                   <TableCell>
-                    {describeSchedule(useCase.scheduleDays, useCase.scheduleHour)}
-                    <span className="block text-xs text-muted-foreground">{useCase.timezone}</span>
+                    {describeSchedule(campaign.scheduleDays, campaign.scheduleHour)}
+                    <span className="block text-xs text-muted-foreground">{campaign.timezone}</span>
                   </TableCell>
                   <TableCell className="pr-4 text-right tabular-nums">
-                    {useCase.changesetsPerRun}
+                    {campaign.changeRequestsPerRun}
                   </TableCell>
                 </TableRow>
               );

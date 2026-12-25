@@ -154,7 +154,7 @@ export async function refreshInstallations(userId: string) {
   }
 
   // Installations the user can no longer access (uninstalled, or access revoked).
-  // Soft delete them and their repositories, so use cases and history survive.
+  // Soft delete them and their repositories, so campaigns and history survive.
   const gone = {
     installedById: userId,
     githubInstallationId: { notIn: [...allowed].map((id) => BigInt(id)) },

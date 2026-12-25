@@ -37,7 +37,7 @@ export function taskTypeLabel(taskType: TaskType) {
   return TASK_TYPES.find((t) => t.value === taskType)?.label ?? taskType;
 }
 
-/** Settings that only some task types have. Stored in UseCase.taskOptions. */
+/** Settings that only some task types have. Stored in Campaign.taskOptions. */
 export const taskOptionsSchema = z.object({
   lintRule: z.string().trim().min(1).max(200).optional(),
 });
@@ -50,7 +50,7 @@ export function readTaskOptions(json: unknown): TaskOptions {
 
 // ─── Schedule ──────────────────────────────────────────────────────────────
 
-/** Index = day number, as stored in UseCase.scheduleDays (0 = Sunday). */
+/** Index = day number, as stored in Campaign.scheduleDays (0 = Sunday). */
 export const DAY_NAMES = [
   "Sunday",
   "Monday",
@@ -180,9 +180,9 @@ export function describeScope(includePaths: string[], excludePaths: string[]) {
 
 // ─── Form ──────────────────────────────────────────────────────────────────
 
-export const MAX_CHANGESETS_PER_RUN = 20;
+export const MAX_CHANGE_REQUESTS_PER_RUN = 20;
 
-export const useCaseFormSchema = z
+export const campaignFormSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required").max(120, "Keep it under 120 characters"),
     repositoryId: z.string().min(1, "Choose a repository"),
@@ -197,11 +197,11 @@ export const useCaseFormSchema = z
       .min(0, "Choose an hour")
       .max(23, "Choose an hour"),
     timezone: z.string().refine(isTimeZone, "Choose a time zone"),
-    changesetsPerRun: z.coerce
+    changeRequestsPerRun: z.coerce
       .number("Enter a number")
       .int("Enter a whole number")
       .min(1, "At least 1")
-      .max(MAX_CHANGESETS_PER_RUN, `At most ${MAX_CHANGESETS_PER_RUN}`),
+      .max(MAX_CHANGE_REQUESTS_PER_RUN, `At most ${MAX_CHANGE_REQUESTS_PER_RUN}`),
   })
   .superRefine((value, ctx) => {
     if (value.taskType === TaskType.LINT_FIX && !value.lintRule) {
@@ -209,16 +209,16 @@ export const useCaseFormSchema = z
     }
   });
 
-export type UseCaseField = keyof z.input<typeof useCaseFormSchema>;
+export type CampaignField = keyof z.input<typeof campaignFormSchema>;
 
-export type UseCaseFormState = {
+export type CampaignFormState = {
   error?: string;
-  fieldErrors?: Partial<Record<UseCaseField, string>>;
+  fieldErrors?: Partial<Record<CampaignField, string>>;
   savedAt?: number;
 };
 
-/** What the form shows: stored values for an existing use case, defaults for a new one. */
-export type UseCaseFormValues = {
+/** What the form shows: stored values for an existing campaign, defaults for a new one. */
+export type CampaignFormValues = {
   name: string;
   repositoryId: string | null;
   runbookId: string | null;
@@ -229,10 +229,10 @@ export type UseCaseFormValues = {
   scheduleHour: number;
   /** null: use the browser's time zone. */
   timezone: string | null;
-  changesetsPerRun: number;
+  changeRequestsPerRun: number;
 };
 
-export const NEW_USE_CASE: UseCaseFormValues = {
+export const NEW_CAMPAIGN: CampaignFormValues = {
   name: "",
   repositoryId: null,
   runbookId: null,
@@ -242,5 +242,5 @@ export const NEW_USE_CASE: UseCaseFormValues = {
   scheduleDays: [...PRESET_DAYS.weekdays],
   scheduleHour: 17,
   timezone: null,
-  changesetsPerRun: 3,
+  changeRequestsPerRun: 3,
 };

@@ -28,18 +28,18 @@ import {
   FREQUENCIES,
   formatHour,
   frequencyOf,
-  MAX_CHANGESETS_PER_RUN,
+  MAX_CHANGE_REQUESTS_PER_RUN,
   daysFor,
   parsePathRules,
   TASK_TYPES,
   taskTypeLabel,
   WEEK,
   type Frequency,
-  type UseCaseFormState,
-  type UseCaseFormValues,
-} from "./use-case-config";
+  type CampaignFormState,
+  type CampaignFormValues,
+} from "./campaign-config";
 
-type Action = (prev: UseCaseFormState, formData: FormData) => Promise<UseCaseFormState>;
+type Action = (prev: CampaignFormState, formData: FormData) => Promise<CampaignFormState>;
 type Option = { id: string; label: string };
 
 const WEEKDAY_OPTIONS = WEEK.map((day) => ({ value: String(day), label: DAY_NAMES[day] }));
@@ -53,13 +53,13 @@ const control = "h-9 px-2.5 text-[13px] md:text-[13px]";
 const toggleItem =
   "h-8 px-2.5 text-xs font-medium data-pressed:border-indigo-200 data-pressed:bg-indigo-50 data-pressed:text-indigo-700";
 
-// The browser's time zone, for new use cases. Read with useSyncExternalStore so the
+// The browser's time zone, for new campaigns. Read with useSyncExternalStore so the
 // server render ("UTC") and the browser's first render agree.
 const noSubscribe = () => () => {};
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const serverTimeZone = () => "UTC";
 
-export function UseCaseForm({
+export function CampaignForm({
   heading,
   repositoryLabel,
   action,
@@ -74,19 +74,21 @@ export function UseCaseForm({
   /** Set when editing: the repository is fixed after creation and shown under the heading. */
   repositoryLabel?: string;
   action: Action;
-  initial: UseCaseFormValues;
+  initial: CampaignFormValues;
   repositories: Option[];
   runbooks: Option[];
   submitLabel: string;
   /** Rendered before the submit button, e.g. a delete button. */
   secondaryAction?: React.ReactNode;
-  /** Shown above the form, e.g. why the use case can't run right now. */
+  /** Shown above the form, e.g. why the campaign can't run right now. */
   warning?: string | null;
 }) {
   const [state, formAction, pending] = useActionState(
-    async (prev: UseCaseFormState, formData: FormData) => {
+    async (prev: CampaignFormState, formData: FormData) => {
       const next = await action(prev, formData);
-      if (next.savedAt) toast.success("Use case saved");
+      if (next.savedAt) {
+        toast.success("Campaign saved");
+      }
       return next;
     },
     {},
@@ -103,7 +105,9 @@ export function UseCaseForm({
   const [days, setDays] = useState(initial.scheduleDays);
   const [hour, setHour] = useState(String(initial.scheduleHour));
   const [chosenTimeZone, setTimeZone] = useState(initial.timezone);
-  const [changesetsPerRun, setChangesetsPerRun] = useState(String(initial.changesetsPerRun));
+  const [changeRequestsPerRun, setChangeRequestsPerRun] = useState(
+    String(initial.changeRequestsPerRun),
+  );
 
   const detectedTimeZone = useSyncExternalStore(noSubscribe, browserTimeZone, serverTimeZone);
   const timeZone = chosenTimeZone ?? detectedTimeZone;
@@ -126,11 +130,11 @@ export function UseCaseForm({
     <form action={formAction} className="mx-auto flex w-full max-w-[1000px] flex-col gap-[22px]">
       <header className="flex flex-col gap-3">
         <Link
-          href="/use-cases"
+          href="/campaigns"
           className="flex w-fit items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />
-          Use cases
+          Campaigns
         </Link>
         <div className="flex flex-wrap items-start gap-4">
           <div className="min-w-0 flex-1 space-y-1">
@@ -158,7 +162,7 @@ export function UseCaseForm({
       {warning && (
         <Alert className="border-amber-200 bg-amber-50 text-amber-900">
           <TriangleAlert />
-          <AlertTitle>This use case can&apos;t run</AlertTitle>
+          <AlertTitle>This campaign can&apos;t run</AlertTitle>
           <AlertDescription className="text-amber-800">
             {warning} Restore access on GitHub, then refresh{" "}
             <Link href="/repositories" className="underline underline-offset-2">
@@ -177,7 +181,7 @@ export function UseCaseForm({
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-4">
-          <Section title="Basics" description="What this use case is called and what it works on.">
+          <Section title="Basics" description="What this campaign is called and what it works on.">
             <Field label="Name" htmlFor="name" error={errors.name}>
               <Input
                 id="name"
@@ -445,21 +449,21 @@ export function UseCaseForm({
 
             <Field
               label="Pull requests per run"
-              htmlFor="changesetsPerRun"
-              error={errors.changesetsPerRun}
-              hint={`Each run opens at most this many pull requests (1–${MAX_CHANGESETS_PER_RUN}).`}
+              htmlFor="changeRequestsPerRun"
+              error={errors.changeRequestsPerRun}
+              hint={`Each run opens at most this many pull requests (1–${MAX_CHANGE_REQUESTS_PER_RUN}).`}
             >
               <Input
-                id="changesetsPerRun"
-                name="changesetsPerRun"
+                id="changeRequestsPerRun"
+                name="changeRequestsPerRun"
                 type="number"
                 inputMode="numeric"
                 min={1}
-                max={MAX_CHANGESETS_PER_RUN}
-                value={changesetsPerRun}
-                onChange={(e) => setChangesetsPerRun(e.target.value)}
+                max={MAX_CHANGE_REQUESTS_PER_RUN}
+                value={changeRequestsPerRun}
+                onChange={(e) => setChangeRequestsPerRun(e.target.value)}
                 className={cn(control, "w-24")}
-                aria-invalid={Boolean(errors.changesetsPerRun)}
+                aria-invalid={Boolean(errors.changeRequestsPerRun)}
               />
             </Field>
           </Section>
@@ -496,8 +500,8 @@ export function UseCaseForm({
               )}
             </SummaryItem>
             <SummaryItem label="Output">
-              {Number(changesetsPerRun) > 0 &&
-                `Up to ${changesetsPerRun} pull request${changesetsPerRun === "1" ? "" : "s"} per run`}
+              {Number(changeRequestsPerRun) > 0 &&
+                `Up to ${changeRequestsPerRun} pull request${changeRequestsPerRun === "1" ? "" : "s"} per run`}
             </SummaryItem>
           </CardContent>
         </Card>

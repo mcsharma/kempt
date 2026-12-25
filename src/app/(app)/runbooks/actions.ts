@@ -99,26 +99,28 @@ export async function updateRunbook(
 
 export async function deleteRunbook(id: string): Promise<{ error?: string }> {
   const user = await requireUser();
-  // use_cases.runbookId and changesets.runbookId have no ON DELETE action, so the delete would fail.
-  const [usedBy, changesetCount] = await Promise.all([
-    prisma.useCase.findMany({
+  // campaigns.runbookId and change_requests.runbookId have no ON DELETE action, so the delete would fail.
+  const [campaigns, changeRequestCount] = await Promise.all([
+    prisma.campaign.findMany({
       where: { runbookId: id, userId: user.id },
-      select: { name: true },
+      select: { name: true, archivedAt: true },
       orderBy: { name: "asc" },
     }),
-    prisma.changeset.count({
+    prisma.changeRequest.count({
       where: { runbookId: id, userId: user.id },
     }),
   ]);
-  if (usedBy.length) {
-    const names = usedBy.map((u) => `“${u.name}”`).join(", ");
+  const activeCampaigns = campaigns.filter((c) => c.archivedAt === null);
+  if (activeCampaigns.length > 0) {
+    const names = activeCampaigns.map((c) => `“${c.name}”`).join(", ");
     return {
-      error: `This runbook is used by ${usedBy.length === 1 ? "the use case" : "use cases"} ${names}. Switch ${usedBy.length === 1 ? "it" : "them"} to another runbook first.`,
+      error: `This runbook is used by ${activeCampaigns.length === 1 ? "the campaign" : "campaigns"} ${names}. Switch ${activeCampaigns.length === 1 ? "it" : "them"} to another runbook first.`,
     };
   }
-  if (changesetCount > 0) {
+  const archivedCount = campaigns.length - activeCampaigns.length;
+  if (archivedCount > 0 || changeRequestCount > 0) {
     return {
-      error: `This runbook is referenced by ${changesetCount} ${changesetCount === 1 ? "changeset" : "changesets"} and cannot be deleted.`,
+      error: `This runbook is still referenced by historical campaigns or change requests and cannot be deleted.`,
     };
   }
   await prisma.runbook.deleteMany({ where: { id, userId: user.id } });

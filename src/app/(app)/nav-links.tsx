@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/sidebar";
 
 export const navLinks = [
-  { href: "/use-cases", label: "Use cases", icon: LayoutGrid },
+  { href: "/campaigns", label: "Campaigns", icon: LayoutGrid },
   { href: "/repositories", label: "Repositories", icon: FolderGit2 },
   { href: "/runbooks", label: "Runbooks", icon: BookText },
 ] as const;

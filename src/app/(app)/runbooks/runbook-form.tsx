@@ -96,7 +96,7 @@ export function RunbookForm({
               label="Slug"
               htmlFor="slug"
               error={state.fieldErrors?.slug}
-              hint="Use cases refer to the runbook by this name."
+              hint="Campaigns refer to the runbook by this name."
             >
               <Input
                 id="slug"

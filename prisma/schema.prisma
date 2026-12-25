@@ -25,11 +25,11 @@ model User {
 
   sessions      Session[]
   accounts      Account[]
-  installations Installation[]
-  runbooks      Runbook[]
-  useCases      UseCase[]
-  tasks         Task[]
-  changesets    Changeset[]
+  installations  Installation[]
+  runbooks       Runbook[]
+  campaigns      Campaign[]
+  tasks          Task[]
+  changeRequests ChangeRequest[]
 
   @@map("user")
 }
@@ -94,7 +94,7 @@ model Installation {
   installedBy          User              @relation(fields: [installedById], references: [id], onDelete: Cascade)
   suspendedAt          DateTime?
   // Set when a sync finds the user can no longer access this installation (app uninstalled).
-  // Soft delete: hard-deleting would cascade to repositories and their use cases.
+  // Soft delete: hard-deleting would cascade to repositories and their campaigns.
   removedAt            DateTime?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
@@ -114,13 +114,13 @@ model Repository {
   defaultBranch  String
   isPrivate      Boolean
   // Set when a sync no longer sees this repo (removed from the installation, or the
-  // installation is gone). Cleared if it comes back. Soft delete keeps use cases and history.
+  // installation is gone). Cleared if it comes back. Soft delete keeps campaigns and history.
   removedAt      DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  useCases   UseCase[]
-  changesets Changeset[]
+  campaigns      Campaign[]
+  changeRequests ChangeRequest[]
 
   @@index([installationId])
   @@map("repositories")
@@ -128,24 +128,24 @@ model Repository {
 
 // ─────────────────────────────────────────────
 // Orchestration
-// UseCase: one recurring problem type to fix in one repository.
+// Campaign: one recurring problem type to fix in one repository.
 // Task: one atomic fix (a lint error on a line range, one test to write).
-// Changeset: tasks grouped in the batching phase; the change Kempt proposes, from being slated
-//   for execution until its PR is merged or abandoned. One agentic loop, one PR.
-// FileClaim: a file held by an in-flight changeset, so a use case never has two PRs on one file.
+// ChangeRequest: tasks grouped in the batching phase; a self-contained work packet handed to
+//   an agent and tracked from being slated until its PR is merged or abandoned.
+// FileClaim: a file held by an in-flight change request, so a campaign never has two PRs on one file.
 // ─────────────────────────────────────────────
 
-model UseCase {
+model Campaign {
   id           String     @id @default(cuid())
   userId       String
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  // Treat as fixed after creation so a use case stays scoped to one repository.
+  // Treat as fixed after creation so a campaign stays scoped to one repository.
   repositoryId String
   // Repositories are soft-deleted (removedAt), so this only fires on a real delete, which
-  // must remove the use cases first. NoAction (checked at end of statement) rather than
+  // must remove the campaigns first. NoAction (checked at end of statement) rather than
   // Restrict, so deleting a user still cascades through both paths.
   repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: NoAction)
-  // A runbook in use can't be deleted until its use cases move off it. NoAction, not
+  // A runbook in use can't be deleted until its campaigns move off it. NoAction, not
   // Restrict: same reason as repository above.
   runbookId    String
   runbook      Runbook    @relation(fields: [runbookId], references: [id], onDelete: NoAction)
@@ -157,106 +157,111 @@ model UseCase {
   excludePaths String[]
 
   taskType    TaskType
-  // Settings specific to taskType, validated by the zod schema in use-cases/use-case-config.ts.
+  // Settings specific to taskType, validated by the zod schema in campaigns/campaign-config.ts.
   // LINT_FIX: { lintRule: string }. Other types: {}.
   taskOptions Json     @default("{}")
 
   // Runs at scheduleHour:00 in timezone on each of scheduleDays (0 = Sunday … 6 = Saturday).
   // Daily, weekdays, weekends, weekly and custom days are all just day sets.
-  scheduleDays     Int[]
-  scheduleHour     Int // 0–23
-  timezone         String // IANA, e.g. "America/Los_Angeles"
-  changesetsPerRun Int
+  scheduleDays         Int[]
+  scheduleHour         Int // 0–23
+  timezone             String // IANA, e.g. "America/Los_Angeles"
+  changeRequestsPerRun Int
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // Soft delete: archiving a campaign stops future runs while preserving its change requests
+  // and tasks (which carry a required campaignId edge).
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  tasks      Task[]
-  changesets Changeset[]
-  fileClaims FileClaim[]
+  tasks          Task[]
+  changeRequests ChangeRequest[]
+  fileClaims     FileClaim[]
 
   @@index([userId])
   @@index([repositoryId])
   @@index([runbookId])
-  @@map("use_cases")
+  @@map("campaigns")
 }
 
 model Task {
-  id          String     @id @default(cuid())
-  userId      String
-  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  useCaseId   String?
-  useCase     UseCase?   @relation(fields: [useCaseId], references: [id], onDelete: SetNull)
-  filePath    String // relative to the repo root
-  lineStart   Int? // 1-based, inclusive; null when the task covers the whole file
-  lineEnd     Int?
-  commitHash  String // commit the task was found at, so line numbers stay meaningful
-  description String // short, like a lint message: "'foo' is assigned but never used"
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId      String
+  // Campaigns are soft-deleted (archivedAt). NoAction blocks accidental hard-deletes while
+  // still letting deleting a User cascade cleanly.
+  campaign        Campaign       @relation(fields: [campaignId], references: [id], onDelete: NoAction)
+  filePath        String // relative to the repo root
+  lineStart       Int? // 1-based, inclusive; null when the task covers the whole file
+  lineEnd         Int?
+  commitHash      String // commit the task was found at, so line numbers stay meaningful
+  description     String // short, like a lint message: "'foo' is assigned but never used"
   // Stable id for "this spot of code" across scans: sha256(filePath + normalized flagged line(s)).
   // No line number or commit, so it survives unrelated edits. Not unique: the same spot recurs
   // across runs. Used to remember rejected fixes.
-  fingerprint String
-  changesetId String? // null until the batching phase picks it up
-  changeset   Changeset? @relation(fields: [changesetId], references: [id], onDelete: SetNull)
-  createdAt   DateTime   @default(now())
+  fingerprint     String
+  changeRequestId String? // null until the batching phase picks it up
+  changeRequest   ChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
 
   @@index([userId])
-  @@index([useCaseId, fingerprint])
-  @@index([changesetId])
+  @@index([campaignId, fingerprint])
+  @@index([changeRequestId])
   @@map("tasks")
 }
 
-model Changeset {
-  id           String          @id @default(cuid())
+model ChangeRequest {
+  id           String              @id @default(cuid())
   userId       String
-  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  // Record-keeping edge to the UseCase that created this changeset. Survives UseCase
-  // deletion so history and in-flight work stay self-contained; the agent never needs UseCase.
-  useCaseId    String?
-  useCase      UseCase?        @relation(fields: [useCaseId], references: [id], onDelete: SetNull)
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Required record-keeping edge to the Campaign that created this change request. Campaigns are
+  // soft-deleted (archivedAt) so history survives, while the agent never needs to read Campaign.
+  campaignId   String
+  campaign     Campaign            @relation(fields: [campaignId], references: [id], onDelete: NoAction)
   repositoryId String
   // Repositories are soft-deleted (removedAt). NoAction (checked at end of statement)
   // blocks accidental hard-deletes while still letting deleting a User cascade cleanly.
-  repository   Repository      @relation(fields: [repositoryId], references: [id], onDelete: NoAction)
+  repository   Repository          @relation(fields: [repositoryId], references: [id], onDelete: NoAction)
   // Live edge to the runbook so the agent reads the current instructions at run time.
   // NoAction, not Restrict: same reason as repository above.
   runbookId    String
-  runbook      Runbook         @relation(fields: [runbookId], references: [id], onDelete: NoAction)
+  runbook      Runbook             @relation(fields: [runbookId], references: [id], onDelete: NoAction)
 
-  // Imprinted from the repository and use case at creation time so an agent invoked with
-  // `--changeset=<ID>` has everything it needs without reading UseCase.
+  // Imprinted from the repository and campaign at creation time so an agent invoked with
+  // `--change-request=<ID>` has everything it needs without reading Campaign.
   baseBranch  String
   taskType    TaskType
-  taskOptions Json            @default("{}")
+  taskOptions Json                @default("{}")
 
-  status      ChangesetStatus @default(PENDING)
+  status      ChangeRequestStatus @default(PENDING)
   description String
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
 
   tasks      Task[]
   fileClaims FileClaim[]
 
   @@index([userId, status])
-  @@index([useCaseId, status])
+  @@index([campaignId, status])
   @@index([repositoryId])
   @@index([runbookId])
-  @@map("changesets")
+  @@map("change_requests")
 }
 
-// Taken in the same transaction that creates the changeset, with
+// Taken in the same transaction that creates the change request, with
 // createManyAndReturn({ skipDuplicates: true }): a run keeps only the files it won.
-// Deleted when the changeset reaches a final state (MERGED, ABANDONED, FAILED, CANCELLED).
+// Deleted when the change request reaches a final state (MERGED, ABANDONED, FAILED, CANCELLED).
 model FileClaim {
-  useCaseId   String
-  useCase     UseCase   @relation(fields: [useCaseId], references: [id], onDelete: Cascade)
-  filePath    String
-  changesetId String
-  changeset   Changeset @relation(fields: [changesetId], references: [id], onDelete: Cascade)
-  createdAt   DateTime  @default(now())
+  campaignId      String
+  campaign        Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  filePath        String
+  changeRequestId String
+  changeRequest   ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
 
-  @@id([useCaseId, filePath])
-  @@index([changesetId])
+  @@id([campaignId, filePath])
+  @@index([changeRequestId])
   @@map("file_claims")
 }
 
@@ -274,8 +279,8 @@ model Runbook {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  useCases   UseCase[]
-  changesets Changeset[]
+  campaigns      Campaign[]
+  changeRequests ChangeRequest[]
 
   @@unique([userId, slug])
   @@map("runbooks")
@@ -294,7 +299,7 @@ enum TaskType {
   CODE_MIGRATION
 }
 
-enum ChangesetStatus {
+enum ChangeRequestStatus {
   PENDING // slated, waiting for an agent session
   RUNNING // agentic loop in progress
   IN_REVIEW // PR open

@@ -7,22 +7,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { createUseCase } from "../actions";
+import { createCampaign } from "../actions";
+import { NEW_CAMPAIGN } from "../campaign-config";
+import { CampaignForm } from "../campaign-form";
 import { listRepositoryOptions, listRunbookOptions } from "../form-data";
-import { NEW_USE_CASE } from "../use-case-config";
-import { UseCaseForm } from "../use-case-form";
 
-export const metadata: Metadata = { title: "New use case" };
+export const metadata: Metadata = { title: "New campaign" };
 
-export default function NewUseCasePage() {
+export default function NewCampaignPage() {
   return (
     <Suspense fallback={<Skeleton className="h-[720px] w-full" />}>
-      <NewUseCase />
+      <NewCampaign />
     </Suspense>
   );
 }
 
-async function NewUseCase() {
+async function NewCampaign() {
   const user = await requireUser();
   const [repositories, runbooks] = await Promise.all([
     listRepositoryOptions(user.id),
@@ -33,9 +33,9 @@ async function NewUseCase() {
     return (
       <Card className="mx-auto mt-8 w-full max-w-[520px] rounded-lg shadow-none ring-border">
         <CardHeader>
-          <CardTitle className="text-xl font-semibold">Before you create a use case</CardTitle>
+          <CardTitle className="text-xl font-semibold">Before you create a campaign</CardTitle>
           <CardDescription className="text-[13px]">
-            A use case needs a repository to work on and a runbook for agents to follow.
+            A campaign needs a repository to work on and a runbook for agents to follow.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
@@ -49,13 +49,13 @@ async function NewUseCase() {
   }
 
   return (
-    <UseCaseForm
-      heading="New use case"
-      action={createUseCase}
-      initial={NEW_USE_CASE}
+    <CampaignForm
+      heading="New campaign"
+      action={createCampaign}
+      initial={NEW_CAMPAIGN}
       repositories={repositories}
       runbooks={runbooks}
-      submitLabel="Create use case"
+      submitLabel="Create campaign"
     />
   );
 }
