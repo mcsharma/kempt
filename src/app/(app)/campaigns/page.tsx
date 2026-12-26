@@ -160,7 +160,11 @@ async function CampaignList() {
                   </TableCell>
                   <TableCell>
                     {describeSchedule(campaign.scheduleDays, campaign.scheduleHour)}
-                    <span className="block text-xs text-muted-foreground">{campaign.timezone}</span>
+                    {campaign.timezone && (
+                      <span className="block text-xs text-muted-foreground">
+                        {campaign.timezone}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="pr-4 text-right tabular-nums">
                     {campaign.changeRequestsPerRun}

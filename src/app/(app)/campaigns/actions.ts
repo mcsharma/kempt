@@ -42,6 +42,7 @@ async function parse(formData: FormData, userId: string): Promise<Parsed> {
     pathRules: formData.get("pathRules") ?? "",
     taskType: formData.get("taskType") ?? undefined,
     lintRule: formData.get("lintRule") ?? "",
+    scheduleEnabled: formData.get("scheduleEnabled") === "true",
     scheduleDays: formData.getAll("scheduleDays"),
     scheduleHour: formData.get("scheduleHour") ?? "",
     timezone: formData.get("timezone") ?? "",
@@ -51,7 +52,19 @@ async function parse(formData: FormData, userId: string): Promise<Parsed> {
     return { ok: false, state: fieldErrors(parsed.error) };
   }
 
-  const { name, repositoryId, runbookId, taskType, lintRule, pathRules, ...schedule } = parsed.data;
+  const {
+    name,
+    repositoryId,
+    runbookId,
+    taskType,
+    lintRule,
+    pathRules,
+    scheduleEnabled,
+    scheduleDays,
+    scheduleHour,
+    timezone,
+    changeRequestsPerRun,
+  } = parsed.data;
 
   const paths = parsePathRules(pathRules);
   if (!paths.ok) {
@@ -79,7 +92,10 @@ async function parse(formData: FormData, userId: string): Promise<Parsed> {
       excludePaths: paths.excludePaths,
       taskType,
       taskOptions,
-      ...schedule,
+      scheduleDays: scheduleEnabled ? scheduleDays : [],
+      scheduleHour: scheduleEnabled ? Number(scheduleHour) : null,
+      timezone: scheduleEnabled ? timezone : null,
+      changeRequestsPerRun,
     },
   };
 }

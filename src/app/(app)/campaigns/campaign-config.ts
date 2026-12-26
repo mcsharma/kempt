@@ -67,7 +67,7 @@ export const FREQUENCIES = [
   { value: "daily", label: "Daily" },
   { value: "weekdays", label: "Weekdays" },
   { value: "weekends", label: "Weekends" },
-  { value: "weekly", label: "Weekly" },
+  { value: "weekly", label: "Weekly on a day" },
   { value: "custom", label: "Specific days" },
 ] as const;
 export type Frequency = (typeof FREQUENCIES)[number]["value"];
@@ -80,16 +80,25 @@ const PRESET_DAYS = {
 
 /** The days a frequency runs on. `picked` is used for weekly (first day) and custom. */
 export function daysFor(frequency: Frequency, picked: number[]): number[] {
-  if (frequency === "weekly") return picked.slice(0, 1);
-  if (frequency === "custom") return sortDays(picked);
+  if (frequency === "weekly") {
+    return picked.length > 0 ? picked.slice(0, 1) : [1];
+  }
+  if (frequency === "custom") {
+    return sortDays(picked);
+  }
   return [...PRESET_DAYS[frequency]];
 }
 
 /** The frequency that produces exactly these days, for showing a stored schedule. */
 export function frequencyOf(days: number[]): Frequency {
+  if (days.length === 0) {
+    return "weekdays";
+  }
   const key = sortDays(days).join();
   for (const [frequency, preset] of Object.entries(PRESET_DAYS)) {
-    if (preset.join() === key) return frequency as Frequency;
+    if (preset.join() === key) {
+      return frequency as Frequency;
+    }
   }
   return days.length === 1 ? "weekly" : "custom";
 }
@@ -103,14 +112,81 @@ export function formatHour(hour: number) {
   return `${hour % 12 === 0 ? 12 : hour % 12} ${suffix}`;
 }
 
-/** "Weekdays at 5 PM", "Mondays at 9 AM", "Mon, Wed, Fri at 6 PM". */
-export function describeSchedule(days: number[], hour: number) {
+export function formatHour24(hour: number) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+export function shortTimeZone(timeZone: string | null): string {
+  if (!timeZone) {
+    return "";
+  }
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "shortGeneric",
+    }).formatToParts(new Date());
+    const generic = parts.find((p) => p.type === "timeZoneName")?.value;
+    if (generic && generic.length <= 5) {
+      return generic;
+    }
+    const shortParts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "short",
+    }).formatToParts(new Date());
+    const shortName = shortParts.find((p) => p.type === "timeZoneName")?.value;
+    return shortName ?? timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+/** "Manual only", "Weekdays at 09:00 PT", "Mondays at 17:00 UTC". */
+export function describeScheduleCompact(
+  days: number[],
+  hour: number | null,
+  timeZone: string | null,
+) {
+  if (days.length === 0 || hour === null) {
+    return "Manual only";
+  }
+  const tz = shortTimeZone(timeZone);
+  const at = tz ? `at ${formatHour24(hour)} ${tz}` : `at ${formatHour24(hour)}`;
+  const frequency = frequencyOf(days);
+  if (frequency === "daily") {
+    return `Daily ${at}`;
+  }
+  if (frequency === "weekdays") {
+    return `Weekdays ${at}`;
+  }
+  if (frequency === "weekends") {
+    return `Weekends ${at}`;
+  }
+  if (frequency === "weekly") {
+    return `${DAY_NAMES[days[0]]}s ${at}`;
+  }
+  const ordered = WEEK.filter((d) => days.includes(d));
+  return `${ordered.map((d) => DAY_NAMES[d].slice(0, 3)).join(", ")} ${at}`;
+}
+
+/** "Manual", "Weekdays at 5 PM", "Mondays at 9 AM", "Mon, Wed, Fri at 6 PM". */
+export function describeSchedule(days: number[], hour: number | null) {
+  if (days.length === 0 || hour === null) {
+    return "Manual";
+  }
   const at = `at ${formatHour(hour)}`;
   const frequency = frequencyOf(days);
-  if (frequency === "daily") return `Daily ${at}`;
-  if (frequency === "weekdays") return `Weekdays ${at}`;
-  if (frequency === "weekends") return `Weekends ${at}`;
-  if (frequency === "weekly") return `${DAY_NAMES[days[0]]}s ${at}`;
+  if (frequency === "daily") {
+    return `Daily ${at}`;
+  }
+  if (frequency === "weekdays") {
+    return `Weekdays ${at}`;
+  }
+  if (frequency === "weekends") {
+    return `Weekends ${at}`;
+  }
+  if (frequency === "weekly") {
+    return `${DAY_NAMES[days[0]]}s ${at}`;
+  }
   const ordered = WEEK.filter((d) => days.includes(d));
   return `${ordered.map((d) => DAY_NAMES[d].slice(0, 3)).join(", ")} ${at}`;
 }
@@ -190,13 +266,10 @@ export const campaignFormSchema = z
     pathRules: z.string().max(10_000, "Too many path rules"),
     taskType: z.enum(TaskType, "Choose a task type"),
     lintRule: z.string().trim().max(200, "Keep it under 200 characters"),
-    scheduleDays: z.array(z.coerce.number().int().min(0).max(6)).min(1, "Pick at least one day"),
-    scheduleHour: z.coerce
-      .number("Choose an hour")
-      .int()
-      .min(0, "Choose an hour")
-      .max(23, "Choose an hour"),
-    timezone: z.string().refine(isTimeZone, "Choose a time zone"),
+    scheduleEnabled: z.boolean(),
+    scheduleDays: z.array(z.coerce.number().int().min(0).max(6)),
+    scheduleHour: z.string(),
+    timezone: z.string(),
     changeRequestsPerRun: z.coerce
       .number("Enter a number")
       .int("Enter a whole number")
@@ -206,6 +279,18 @@ export const campaignFormSchema = z
   .superRefine((value, ctx) => {
     if (value.taskType === TaskType.LINT_FIX && !value.lintRule) {
       ctx.addIssue({ code: "custom", path: ["lintRule"], message: "Enter the lint rule to fix" });
+    }
+    if (value.scheduleEnabled) {
+      if (value.scheduleDays.length === 0) {
+        ctx.addIssue({ code: "custom", path: ["scheduleDays"], message: "Pick at least one day" });
+      }
+      const hour = Number(value.scheduleHour);
+      if (value.scheduleHour === "" || !Number.isInteger(hour) || hour < 0 || hour > 23) {
+        ctx.addIssue({ code: "custom", path: ["scheduleHour"], message: "Choose an hour" });
+      }
+      if (!isTimeZone(value.timezone)) {
+        ctx.addIssue({ code: "custom", path: ["timezone"], message: "Choose a time zone" });
+      }
     }
   });
 
@@ -226,8 +311,9 @@ export type CampaignFormValues = {
   taskType: TaskType | null;
   lintRule: string;
   scheduleDays: number[];
-  scheduleHour: number;
-  /** null: use the browser's time zone. */
+  /** null for one-off campaigns (no schedule). */
+  scheduleHour: number | null;
+  /** null: unscheduled, or (when scheduled) use the browser's time zone. */
   timezone: string | null;
   changeRequestsPerRun: number;
 };

@@ -56,3 +56,75 @@ export async function getCampaignForEdit(id: string, userId: string) {
     values,
   };
 }
+
+/** Change requests belonging to a campaign, newest first. Scoped by userId. */
+export async function listCampaignChangeRequests(campaignId: string, userId: string) {
+  const rows = await prisma.changeRequest.findMany({
+    where: { campaignId, userId },
+    select: {
+      id: true,
+      status: true,
+      description: true,
+      baseBranch: true,
+      taskType: true,
+      taskOptions: true,
+      createdAt: true,
+      updatedAt: true,
+      repository: { select: { fullName: true } },
+      runbook: { select: { id: true, title: true, slug: true } },
+      tasks: {
+        select: {
+          id: true,
+          filePath: true,
+          lineStart: true,
+          lineEnd: true,
+          commitHash: true,
+          description: true,
+        },
+        orderBy: [{ filePath: "asc" }, { lineStart: "asc" }],
+      },
+      sessions: {
+        select: {
+          id: true,
+          attempt: true,
+          status: true,
+          model: true,
+          steps: true,
+          totalTokens: true,
+          startedAt: true,
+          finishedAt: true,
+        },
+        orderBy: { attempt: "asc" },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return rows.map((row) => ({
+    id: row.id,
+    status: row.status,
+    description: row.description,
+    baseBranch: row.baseBranch,
+    taskType: row.taskType,
+    lintRule: readTaskOptions(row.taskOptions).lintRule ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    repositoryFullName: row.repository.fullName,
+    runbook: row.runbook,
+    tasks: row.tasks,
+    sessions: row.sessions.map((s) => ({
+      id: s.id,
+      attempt: s.attempt,
+      status: s.status,
+      model: s.model,
+      steps: s.steps,
+      totalTokens: s.totalTokens,
+      startedAt: s.startedAt.toISOString(),
+      finishedAt: s.finishedAt ? s.finishedAt.toISOString() : null,
+    })),
+  }));
+}
+
+export type CampaignChangeRequestItem = Awaited<
+  ReturnType<typeof listCampaignChangeRequests>
+>[number];
