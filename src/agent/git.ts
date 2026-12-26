@@ -123,3 +123,13 @@ export async function commitAllChanges(
   const diffStat = await runGit(["show", "--stat", "--oneline", "HEAD"], workdir);
   return { commitSha, diffStat };
 }
+
+/** Captures the unified diff of HEAD for browser display, capped so huge patches stay bounded. */
+export async function captureHeadDiffPatch(workdir: string, maxChars = 200_000): Promise<string> {
+  const patch = await runGit(["show", "--format=", "--patch", "HEAD"], workdir);
+  if (patch.length <= maxChars) {
+    return patch;
+  }
+  const omitted = patch.length - maxChars;
+  return `${patch.slice(0, maxChars)}\n... [${omitted} chars truncated] ...`;
+}

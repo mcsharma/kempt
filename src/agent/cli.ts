@@ -61,17 +61,22 @@ async function main() {
     cleanup: values.cleanup,
   });
 
+  const appUrl = (process.env.BETTER_AUTH_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const sessionUrl = `${appUrl}/campaigns/${result.campaignId}?tab=change-requests&cr=${result.changeRequestId}&session=${result.sessionId}`;
+
   console.log("");
   if (result.outcome === "committed") {
     console.log("Change request committed successfully.");
     console.log(`  Repository:  ${result.repositoryFullName}`);
+    console.log(`  Session:     Run #${result.attempt} (${result.sessionId})`);
     console.log(`  Branch:      ${result.branchName}`);
     console.log(`  Commit:      ${result.commitSha}`);
     console.log(`  Steps:       ${result.steps}`);
     console.log(
-      `  Tokens:      ${result.usage.totalTokens} (in: ${result.usage.promptTokens}, out: ${result.usage.completionTokens})`,
+      `  Tokens:      ${result.usage.totalTokens} (in: ${result.usage.promptTokens}, cached: ${result.usage.cachedTokens}, out: ${result.usage.completionTokens}, reasoning: ${result.usage.reasoningTokens})`,
     );
     console.log(`  Summary:     ${result.summary}`);
+    console.log(`  View in UI:  ${sessionUrl}`);
     console.log(`  Transcript:  ${result.transcriptPath}`);
     if (!values.cleanup) {
       console.log(`  Workspace:   ${result.workdir}`);
@@ -82,11 +87,13 @@ async function main() {
   }
 
   console.error(`Change request did not produce a commit (${result.outcome}).`);
+  console.error(`  Session:     Run #${result.attempt} (${result.sessionId})`);
   console.error(`  Reason:      ${result.reason}`);
   console.error(`  Steps:       ${result.steps}`);
   console.error(
-    `  Tokens:      ${result.usage.totalTokens} (in: ${result.usage.promptTokens}, out: ${result.usage.completionTokens})`,
+    `  Tokens:      ${result.usage.totalTokens} (in: ${result.usage.promptTokens}, cached: ${result.usage.cachedTokens}, out: ${result.usage.completionTokens}, reasoning: ${result.usage.reasoningTokens})`,
   );
+  console.error(`  View in UI:  ${sessionUrl}`);
   console.error(`  Transcript:  ${result.transcriptPath}`);
   process.exitCode = 1;
 }

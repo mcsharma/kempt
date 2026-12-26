@@ -1,10 +1,18 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { Prisma } from "@/generated/prisma/client";
+import { AgentSessionEventType, AgentSessionStatus } from "@/generated/prisma/enums";
 import { mintRepoAccessToken } from "@/lib/github-app";
 import { createPrismaClient } from "@/lib/prisma-client";
 import { repositoryAccessProblem, repositoryAccessSelect } from "@/lib/repositories";
+import type { RecordedSessionEvent } from "@/lib/session-events";
 import { loadAgentEnv } from "./env";
-import { checkoutChangeRequestBranch, cloneRepository, commitAllChanges } from "./git";
+import {
+  captureHeadDiffPatch,
+  checkoutChangeRequestBranch,
+  cloneRepository,
+  commitAllChanges,
+} from "./git";
 import { createLlmClient } from "./llm";
 import { runAgentLoop, type TokenUsage } from "./loop";
 import { buildPrompts } from "./prompt";
@@ -26,7 +34,10 @@ export type RunChangeRequestOptions = {
 export type RunChangeRequestResult =
   | {
       outcome: "committed";
+      campaignId: string;
       changeRequestId: string;
+      sessionId: string;
+      attempt: number;
       repositoryFullName: string;
       branchName: string;
       baseCommitSha: string;
@@ -40,7 +51,10 @@ export type RunChangeRequestResult =
     }
   | {
       outcome: "failed" | "max_steps";
+      campaignId: string;
       changeRequestId: string;
+      sessionId: string;
+      attempt: number;
       repositoryFullName: string;
       reason: string;
       workdir: string;
@@ -60,12 +74,36 @@ export async function runChangeRequestAgent(
   const env = loadAgentEnv();
   const prisma = createPrismaClient(env.DATABASE_URL);
 
+  let sessionId: string | null = null;
+  let seq = 0;
+  let currentStep = 0;
+
+  async function recordEvent(event: RecordedSessionEvent) {
+    if (!sessionId) {
+      return;
+    }
+    seq += 1;
+    currentStep = Math.max(currentStep, event.step);
+    await prisma.agentSessionEvent.create({
+      data: {
+        sessionId,
+        seq,
+        step: event.step,
+        type: event.type,
+        payload: event.payload as unknown as Prisma.InputJsonValue,
+        durationMs: event.durationMs ?? null,
+      },
+    });
+  }
+
   try {
     // 1. Load ChangeRequest purely from its own edges — never touches Campaign.
     const changeRequest = await prisma.changeRequest.findUnique({
       where: { id: options.changeRequestId },
       select: {
         id: true,
+        userId: true,
+        campaignId: true,
         description: true,
         baseBranch: true,
         taskType: true,
@@ -163,7 +201,28 @@ export async function runChangeRequestAgent(
     );
     log(`Checked out ${branchName} at ${baseCommitSha.slice(0, 10)}`);
 
-    // 3. Build prompts and run the Muse Ember 1.1 loop.
+    // 3. Create the AgentSession record so every step/tool call streams to Postgres live.
+    const agg = await prisma.agentSession.aggregate({
+      where: { changeRequestId: changeRequest.id },
+      _max: { attempt: true },
+    });
+    const attempt = (agg._max.attempt ?? 0) + 1;
+
+    const session = await prisma.agentSession.create({
+      data: {
+        userId: changeRequest.userId,
+        changeRequestId: changeRequest.id,
+        attempt,
+        model: env.LLM_MODEL,
+        status: AgentSessionStatus.RUNNING,
+        branchName,
+        baseCommitSha,
+      },
+      select: { id: true },
+    });
+    sessionId = session.id;
+
+    // 4. Build prompts and run the Muse Ember 1.1 loop.
     const { systemPrompt, userPrompt } = buildPrompts(changeRequest, baseCommitSha);
     const llm = createLlmClient({
       apiKey: env.LLM_API_KEY,
@@ -174,7 +233,7 @@ export async function runChangeRequestAgent(
     const workspace = new LocalWorkspace(workdir);
     const maxSteps = options.maxSteps ?? 35;
 
-    log(`Running agent (${llm.model} @ ${llm.baseURL}, maxSteps=${maxSteps})...`);
+    log(`Running agent (Run #${attempt}, ${llm.model} @ ${llm.baseURL}, maxSteps=${maxSteps})...`);
     const loopResult = await runAgentLoop({
       llm,
       workspace,
@@ -182,6 +241,7 @@ export async function runChangeRequestAgent(
       userPrompt,
       maxSteps,
       transcriptPath,
+      onEvent: recordEvent,
       log,
     });
 
@@ -190,12 +250,32 @@ export async function runChangeRequestAgent(
         loopResult.outcome === "failed"
           ? loopResult.reason
           : `Reached max steps (${maxSteps}) without calling finish.`;
+      await prisma.agentSession.update({
+        where: { id: sessionId },
+        data: {
+          status:
+            loopResult.outcome === "max_steps"
+              ? AgentSessionStatus.MAX_STEPS
+              : AgentSessionStatus.FAILED,
+          failureReason: reason,
+          steps: loopResult.steps,
+          promptTokens: loopResult.usage.promptTokens,
+          cachedTokens: loopResult.usage.cachedTokens,
+          completionTokens: loopResult.usage.completionTokens,
+          reasoningTokens: loopResult.usage.reasoningTokens,
+          totalTokens: loopResult.usage.totalTokens,
+          finishedAt: new Date(),
+        },
+      });
       if (options.cleanup) {
         await fs.rm(workdir, { recursive: true, force: true });
       }
       return {
         outcome: loopResult.outcome,
+        campaignId: changeRequest.campaignId,
         changeRequestId: changeRequest.id,
+        sessionId,
+        attempt,
         repositoryFullName: changeRequest.repository.fullName,
         reason,
         workdir,
@@ -205,10 +285,27 @@ export async function runChangeRequestAgent(
       };
     }
 
-    // 4. Stage & commit working tree changes.
+    // 5. Stage & commit working tree changes, then capture unified diff onto the session.
     const { commitSha, diffStat } = await commitAllChanges(workdir, {
       title: loopResult.commitTitle,
       body: loopResult.commitBody,
+    });
+    const diffPatch = await captureHeadDiffPatch(workdir);
+
+    await prisma.agentSession.update({
+      where: { id: sessionId },
+      data: {
+        status: AgentSessionStatus.SUCCEEDED,
+        diffPatch,
+        summary: loopResult.summary,
+        steps: loopResult.steps,
+        promptTokens: loopResult.usage.promptTokens,
+        cachedTokens: loopResult.usage.cachedTokens,
+        completionTokens: loopResult.usage.completionTokens,
+        reasoningTokens: loopResult.usage.reasoningTokens,
+        totalTokens: loopResult.usage.totalTokens,
+        finishedAt: new Date(),
+      },
     });
 
     if (options.cleanup) {
@@ -217,7 +314,10 @@ export async function runChangeRequestAgent(
 
     return {
       outcome: "committed",
+      campaignId: changeRequest.campaignId,
       changeRequestId: changeRequest.id,
+      sessionId,
+      attempt,
       repositoryFullName: changeRequest.repository.fullName,
       branchName,
       baseCommitSha,
@@ -229,6 +329,29 @@ export async function runChangeRequestAgent(
       steps: loopResult.steps,
       usage: loopResult.usage,
     };
+  } catch (error) {
+    if (sessionId) {
+      const message = error instanceof Error ? error.message : String(error);
+      try {
+        await recordEvent({
+          step: currentStep,
+          type: AgentSessionEventType.ERROR,
+          payload: { message },
+        });
+        await prisma.agentSession.update({
+          where: { id: sessionId },
+          data: {
+            status: AgentSessionStatus.FAILED,
+            failureReason: message,
+            steps: currentStep,
+            finishedAt: new Date(),
+          },
+        });
+      } catch {
+        // Preserve the original failure.
+      }
+    }
+    throw error;
   } finally {
     await prisma.$disconnect();
   }
