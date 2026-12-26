@@ -30,6 +30,7 @@ model User {
   campaigns      Campaign[]
   tasks          Task[]
   changeRequests ChangeRequest[]
+  agentSessions  AgentSession[]
 
   @@map("user")
 }
@@ -161,11 +162,12 @@ model Campaign {
   // LINT_FIX: { lintRule: string }. Other types: {}.
   taskOptions Json     @default("{}")
 
-  // Runs at scheduleHour:00 in timezone on each of scheduleDays (0 = Sunday … 6 = Saturday).
-  // Daily, weekdays, weekends, weekly and custom days are all just day sets.
+  // Optional recurring schedule: runs at scheduleHour:00 in timezone on each of scheduleDays
+  // (0 = Sunday … 6 = Saturday). Empty scheduleDays + null scheduleHour/timezone = one-off
+  // campaign (manual runs only).
   scheduleDays         Int[]
-  scheduleHour         Int // 0–23
-  timezone             String // IANA, e.g. "America/Los_Angeles"
+  scheduleHour         Int? // 0–23; null for one-off campaigns
+  timezone             String? // IANA, e.g. "America/Los_Angeles"; null for one-off campaigns
   changeRequestsPerRun Int
 
   // Soft delete: archiving a campaign stops future runs while preserving its change requests
@@ -241,6 +243,7 @@ model ChangeRequest {
 
   tasks      Task[]
   fileClaims FileClaim[]
+  sessions   AgentSession[]
 
   @@index([userId, status])
   @@index([campaignId, status])
@@ -263,6 +266,58 @@ model FileClaim {
   @@id([campaignId, filePath])
   @@index([changeRequestId])
   @@map("file_claims")
+}
+
+// One execution attempt of the coding agent loop on a ChangeRequest.
+model AgentSession {
+  id              String             @id @default(cuid())
+  userId          String
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  changeRequestId String
+  changeRequest   ChangeRequest      @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+  attempt         Int // 1, 2, 3… per change request
+  model           String // e.g. "muse-ember-1.1"
+  status          AgentSessionStatus @default(RUNNING)
+
+  branchName    String?
+  baseCommitSha String?
+  diffPatch     String? // unified git diff produced by this session (capped ~200 KB)
+  summary       String?
+  failureReason String?
+
+  steps            Int       @default(0)
+  promptTokens     Int       @default(0)
+  cachedTokens     Int       @default(0)
+  completionTokens Int       @default(0)
+  reasoningTokens  Int       @default(0)
+  totalTokens      Int       @default(0)
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  events AgentSessionEvent[]
+
+  @@unique([changeRequestId, attempt])
+  @@index([userId, startedAt])
+  @@index([changeRequestId, startedAt])
+  @@map("agent_sessions")
+}
+
+// Append-only timeline of everything that happened during an AgentSession.
+// `step` groups rows by LLM turn (0 = initial prompt, 1..N = turns); `seq` gives strict replay order.
+model AgentSessionEvent {
+  id         String                @id @default(cuid())
+  sessionId  String
+  session    AgentSession          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  seq        Int
+  step       Int
+  type       AgentSessionEventType
+  payload    Json
+  durationMs Int?
+  createdAt  DateTime              @default(now())
+
+  @@unique([sessionId, seq])
+  @@index([sessionId, step])
+  @@map("agent_session_events")
 }
 
 // ─────────────────────────────────────────────
@@ -307,4 +362,19 @@ enum ChangeRequestStatus {
   ABANDONED // final: PR closed without merging; the "rejected" signal for fingerprints
   FAILED // final: the agent couldn't produce a PR
   CANCELLED // final
+}
+
+enum AgentSessionStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+  MAX_STEPS
+}
+
+enum AgentSessionEventType {
+  PROMPT
+  ASSISTANT
+  TOOL_CALL
+  NUDGE
+  ERROR
 }
